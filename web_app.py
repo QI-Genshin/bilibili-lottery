@@ -396,17 +396,49 @@ def api_qrcode_poll():
 if __name__ == "__main__":
     import webbrowser
     import time as _time
+    import socket
+
+    # 获取所有可用 IP 地址
+    def _get_local_ips():
+        ips = []
+        # 优先获取非 127.0.0.1 的真实 IP
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            ips.append(ip)
+            s.close()
+        except Exception:
+            pass
+        try:
+            hostname = socket.gethostname()
+            for info in socket.getaddrinfo(hostname, None):
+                ip = info[4][0]
+                if ip not in ips and ":" not in ip:
+                    ips.append(ip)
+        except Exception:
+            pass
+        # 127.0.0.1 放最后
+        ips.append("127.0.0.1")
+        return ips
+
+    local_ips = _get_local_ips()
+    # 默认使用第一个非 127.0.0.1 的 IP
+    default_ip = next((ip for ip in local_ips if ip != "127.0.0.1"), "127.0.0.1")
 
     # 打包环境下自动打开浏览器
     if getattr(sys, "frozen", False):
         def _open_browser():
             _time.sleep(1.5)
-            webbrowser.open("http://127.0.0.1:5000")
+            webbrowser.open(f"http://{default_ip}:5000")
         threading.Thread(target=_open_browser, daemon=True).start()
 
     print("=" * 50)
     print("  B站评论区抽奖工具 已启动")
-    print("  访问地址: http://127.0.0.1:5000")
+    print("  访问地址:")
+    for ip in local_ips:
+        tag = " (推荐)" if ip == default_ip else ""
+        print(f"    http://{ip}:5000{tag}")
     print("  按 Ctrl+C 退出")
     print("=" * 50)
 
