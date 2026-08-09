@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B站评论区抽奖</title>
+<style>
+  :root {
+    --bg: #0f0f0f;
+    --surface: #1a1a1a;
+    --surface2: #252525;
+    --text: #e8e8e8;
+    --text2: #aaa;
+    --accent: #fb7299;
+    --accent2: #00aeec;
+    --border: #333;
+    --success: #00c853;
+    --warn: #ff9800;
+    --error: #f44336;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 40px 20px;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 720px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  header {
+    text-align: center;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  header p {
+    color: var(--text2);
+    font-size: 14px;
+    margin-top: 6px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+  }
+
+  .card-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-title .icon {
+    width: 28px; height: 28px;
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+
+  .form-group { margin-bottom: 16px; }
+
+  .form-group label {
+    display: block;
+    font-size: 13px;
+    color: var(--text2);
+    margin-bottom: 6px;
+    font-weight: 500;
+  }
+
+  .tab-row { display: flex; gap: 8px; margin-bottom: 16px; }
+
+  .tab-btn {
+    flex: 1; padding: 10px 16px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface2); color: var(--text2);
+    font-size: 14px; cursor: pointer; text-align: center;
+    transition: all 0.2s;
+  }
+
+  .tab-btn.active { background: rgba(251,114,153,0.15); border-color: var(--accent); color: var(--accent); }
+  .tab-btn:hover { border-color: var(--accent); }
+
+  input[type="text"], input[type="number"] {
+    width: 100%; padding: 10px 14px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface2); color: var(--text);
+    font-size: 14px; outline: none;
+    transition: border-color 0.2s;
+  }
+  input:focus { border-color: var(--accent2); }
+
+  .param-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .btn {
+    width: 100%; padding: 12px 20px;
+    border: none; border-radius: 8px;
+    font-size: 15px; font-weight: 600;
+    cursor: pointer; transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), #e0557d); color: #fff;
+  }
+  .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  /* ---- 步骤时间线 ---- */
+  .progress-area { display: none; }
+  .progress-area.visible { display: block; }
+
+  .step-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .step-item {
+    display: flex;
+    gap: 14px;
+    position: relative;
+    padding-bottom: 18px;
+  }
+
+  .step-item:last-child { padding-bottom: 0; }
+
+  /* 竖线连接 */
+  .step-item:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 17px;
+    top: 40px;
+    bottom: 0;
+    width: 2px;
+    background: var(--border);
+  }
+
+  .step-item.done:not(:last-child)::after {
+    background: var(--success);
+  }
+
+  .step-item.active:not(:last-child)::after {
+    background: var(--accent2);
+  }
+
+  /* 圆形图标 */
+  .step-dot {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px; font-weight: 700;
+    border: 2px solid var(--border);
+    background: var(--surface2);
+    color: var(--text2);
+    transition: all 0.3s;
+    position: relative;
+    z-index: 1;
+  }
+
+  .step-item.active .step-dot {
+    border-color: var(--accent2);
+    background: rgba(0,174,236,0.15);
+    color: var(--accent2);
+    animation: pulse-dot 1.5s infinite;
+  }
+
+  .step-item.done .step-dot {
+    border-color: var(--success);
+    background: rgba(0,200,83,0.15);
+    color: var(--success);
+  }
+
+  .step-item.error .step-dot {
+    border-color: var(--error);
+    background: rgba(244,67,54,0.15);
+    color: var(--error);
+  }
+
+  .step-dot .check {
+    display: none;
+  }
+
+  .step-item.done .step-dot .num { display: none; }
+  .step-item.done .step-dot .check { display: inline; }
+
+  @keyframes pulse-dot {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(0,174,236,0.4); }
+    50% { box-shadow: 0 0 0 8px rgba(0,174,236,0); }
+  }
+
+  .step-body { flex: 1; min-width: 0; padding-top: 6px; }
+
+  .step-title {
+    font-size: 14px; font-weight: 600; color: var(--text2);
+    transition: color 0.3s;
+  }
+
+  .step-item.active .step-title { color: var(--text); }
+  .step-item.done .step-title { color: var(--text); }
+
+  .step-detail {
+    font-size: 12px; color: var(--text2);
+    margin-top: 3px;
+    line-height: 1.5;
+    transition: color 0.3s;
+  }
+
+  .step-item.active .step-detail { color: var(--accent2); }
+  .step-item.done .step-detail { color: var(--text2); }
+  .step-item.error .step-detail { color: var(--error); }
+
+  .step-detail .highlight {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .step-detail .tag {
+    display: inline-block;
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    margin-right: 4px;
+  }
+
+  .step-spinner {
+    width: 14px; height: 14px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent2);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- 实时抽取动画 ---- */
+  .draw-stage {
+    display: none;
+    margin-top: 16px;
+    padding: 20px;
+    background: var(--surface2);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    text-align: center;
+  }
+  .draw-stage.visible { display: block; }
+
+  .draw-stage-label {
+    font-size: 13px;
+    color: var(--accent2);
+    margin-bottom: 12px;
+    font-weight: 600;
+  }
+
+  .draw-rolling-box {
+    height: 52px;
+    overflow: hidden;
+    background: var(--bg);
+    border-radius: 8px;
+    border: 1px solid var(--accent2);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .draw-rolling-name {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--accent);
+    transition: transform 0.08s;
+    white-space: nowrap;
+  }
+
+  .draw-rolling-name.blur {
+    filter: blur(2px);
+    transition: filter 0.2s;
+  }
+
+  .draw-rolling-name.reveal {
+    filter: none;
+    color: #ffd700;
+    animation: reveal-pop 0.5s ease-out;
+  }
+
+  @keyframes reveal-pop {
+    0% { transform: scale(0.5); opacity: 0; }
+    60% { transform: scale(1.15); }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  .draw-revealed-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+  }
+
+  .draw-winner-card {
+    background: linear-gradient(135deg, rgba(255,215,0,0.15), rgba(255,215,0,0.05));
+    border: 1px solid #ffd700;
+    border-radius: 8px;
+    padding: 10px 16px;
+    animation: winner-in 0.5s ease-out;
+  }
+
+  @keyframes winner-in {
+    0% { transform: translateY(-20px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+
+  .draw-winner-card .name {
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffd700;
+  }
+
+  .draw-winner-card .uid {
+    font-size: 11px;
+    color: var(--text2);
+    margin-top: 2px;
+  }
+
+  .draw-winner-card .comment {
+    font-size: 11px;
+    color: var(--text2);
+    margin-top: 2px;
+    max-width: 160px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .draw-confetti {
+    position: fixed;
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  .confetti-piece {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    animation: confetti-fall 1.5s ease-out forwards;
+  }
+
+  @keyframes confetti-fall {
+    0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(300px) rotate(720deg); opacity: 0; }
+  }
+
+  /* ---- 结果区 ---- */
+  .result-area { display: none; }
+  .result-area.visible { display: block; }
+
+  .result-summary {
+    display: flex; gap: 16px; margin-bottom: 20px;
+  }
+
+  .stat {
+    flex: 1; background: var(--surface2);
+    border-radius: 8px; padding: 14px; text-align: center;
+  }
+
+  .stat-value { font-size: 24px; font-weight: 700; color: var(--accent); }
+  .stat-label { font-size: 12px; color: var(--text2); margin-top: 4px; }
+
+  .winner-list { display: flex; flex-direction: column; gap: 10px; }
+
+  .winner-item {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface2); border-radius: 10px;
+    padding: 14px 16px; border: 1px solid transparent;
+    transition: border-color 0.3s;
+  }
+
+  .winner-item:nth-child(1) { border-color: #ffd700; }
+  .winner-item:nth-child(2) { border-color: #c0c0c0; }
+  .winner-item:nth-child(3) { border-color: #cd7f32; }
+
+  .winner-rank {
+    width: 36px; height: 36px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 14px; flex-shrink: 0;
+  }
+
+  .winner-item:nth-child(1) .winner-rank { background: #ffd700; color: #000; }
+  .winner-item:nth-child(2) .winner-rank { background: #c0c0c0; color: #000; }
+  .winner-item:nth-child(3) .winner-rank { background: #cd7f32; color: #fff; }
+  .winner-item:nth-child(n+4) .winner-rank { background: var(--border); color: var(--text2); }
+
+  .winner-info { flex: 1; min-width: 0; }
+  .winner-name { font-weight: 600; font-size: 15px; color: var(--text); }
+  .winner-uid { font-size: 12px; color: var(--text2); margin-top: 2px; }
+  .winner-comment {
+    font-size: 13px; color: var(--text2); margin-top: 4px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .winner-link {
+    font-size: 12px; color: var(--accent2);
+    text-decoration: none; flex-shrink: 0;
+  }
+  .winner-link:hover { text-decoration: underline; }
+
+  .all-users-section {
+    margin-top: 20px; padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .all-users-toggle { font-size: 13px; color: var(--accent2); cursor: pointer; background: none; border: none; }
+  .all-users-list {
+    display: none; margin-top: 12px; max-height: 300px;
+    overflow-y: auto; font-size: 12px; color: var(--text2);
+  }
+  .all-users-list.open { display: block; }
+  .all-users-list .user-row {
+    padding: 6px 0; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between;
+  }
+
+  /* ---- 开关 ---- */
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 0; margin-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .toggle-label { font-size: 13px; color: var(--text2); font-weight: 500; }
+
+  .toggle-switch { position: relative; width: 48px; height: 26px; flex-shrink: 0; }
+  .toggle-switch input { opacity: 0; width: 0; height: 0; }
+
+  .toggle-slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 26px; transition: 0.3s;
+  }
+  .toggle-slider::before {
+    content: ""; position: absolute; height: 18px; width: 18px;
+    left: 3px; bottom: 3px; background: var(--text2);
+    border-radius: 50%; transition: 0.3s;
+  }
+  .toggle-switch input:checked + .toggle-slider { background: rgba(0,174,236,0.2); border-color: var(--accent2); }
+  .toggle-switch input:checked + .toggle-slider::before { transform: translateX(22px); background: var(--accent2); }
+
+  .cookie-area { display: none; margin-bottom: 16px; }
+  .cookie-area.visible { display: block; }
+  .cookie-area textarea {
+    width: 100%; padding: 10px 14px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--surface2); color: var(--text);
+    font-size: 12px; font-family: monospace; resize: vertical;
+    min-height: 60px; outline: none; transition: border-color 0.2s;
+  }
+  .cookie-area textarea:focus { border-color: var(--accent2); }
+  .cookie-hint { font-size: 11px; color: var(--warn); margin-top: 4px; }
+  .cookie-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .btn-sm {
+    padding: 6px 14px; border: 1px solid var(--accent2);
+    border-radius: 6px; background: transparent; color: var(--accent2);
+    font-size: 12px; cursor: pointer; transition: all 0.2s;
+  }
+  .btn-sm:hover { background: rgba(0,174,236,0.1); }
+
+  /* ---- 扫码弹窗 ---- */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7); z-index: 1000;
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.visible { display: flex; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px; width: 340px; text-align: center;
+  }
+  .modal h3 { font-size: 18px; margin-bottom: 6px; }
+  .modal .qrcode-img {
+    width: 200px; height: 200px; margin: 16px auto;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: #fff; padding: 8px;
+  }
+  .modal .qrcode-status { font-size: 13px; color: var(--text2); margin-bottom: 12px; min-height: 20px; }
+  .modal .qrcode-status.success { color: var(--success); }
+  .modal .qrcode-status.error { color: var(--error); }
+  .modal .btn-close {
+    padding: 8px 24px; border: 1px solid var(--border);
+    border-radius: 6px; background: var(--surface2);
+    color: var(--text); font-size: 13px; cursor: pointer;
+  }
+  .modal .btn-close:hover { border-color: var(--text2); }
+
+  .error-msg {
+    background: rgba(244,67,54,0.1); border: 1px solid var(--error);
+    color: var(--error); padding: 12px 16px; border-radius: 8px; font-size: 14px;
+  }
+
+  footer {
+    text-align: center; font-size: 12px; color: var(--text2);
+    padding-top: 16px; border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>B站评论区抽奖</h1>
+    <p>从视频或动态的评论区中随机抽取幸运用户</p>
+  </header>
+
+  <!-- 表单 -->
+  <div class="card">
+    <div class="card-title">
+      <span class="icon" style="background:rgba(251,114,153,0.15);">🎯</span>
+      抽奖设置
+    </div>
+
+    <div class="tab-row" id="tabRow">
+      <button class="tab-btn active" data-type="video">📺 视频评论区</button>
+      <button class="tab-btn" data-type="dynamic">📢 动态评论区</button>
+    </div>
+
+    <div class="form-group">
+      <label id="targetLabel">视频 BV 号</label>
+      <input type="text" id="targetId" placeholder="例如: BV1xx411c7mD" />
+    </div>
+
+    <div class="param-row">
+      <div class="form-group">
+        <label>中奖人数</label>
+        <input type="number" id="count" value="3" min="1" max="100" />
+      </div>
+      <div class="form-group">
+        <label>最大翻页数 (0=全部)</label>
+        <input type="number" id="maxPages" value="0" min="0" max="500" />
+      </div>
+    </div>
+
+    <div class="param-row">
+      <div class="form-group">
+        <label>随机种子 (可选)</label>
+        <input type="number" id="seed" placeholder="留空则随机" />
+      </div>
+      <div class="form-group">
+        <label>请求间隔 (秒)</label>
+        <input type="number" id="delay" value="0.5" min="0.1" max="5" step="0.1" />
+      </div>
+    </div>
+
+    <div class="toggle-row">
+      <span class="toggle-label">仅限关注了 UP 主的用户参与</span>
+      <label class="toggle-switch">
+        <input type="checkbox" id="followFilter" onchange="toggleCookieArea()" />
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+
+    <div class="cookie-area" id="cookieArea">
+      <label>B站 Cookie（用于查询粉丝列表）</label>
+      <textarea id="cookie" placeholder="扫码登录后自动填充，或手动粘贴 Cookie"></textarea>
+      <div class="cookie-actions">
+        <button class="btn-sm" onclick="showQrLogin()">扫码登录获取 Cookie</button>
+      </div>
+      <div class="cookie-hint">提示：点击「扫码登录」使用 B站 App 扫码自动获取 Cookie</div>
+    </div>
+
+    <button class="btn btn-primary" id="startBtn" onclick="startDraw()">
+      开始抽奖
+    </button>
+  </div>
+
+  <!-- 进度 - 步骤时间线 -->
+  <div class="card progress-area" id="progressArea">
+    <div class="card-title">
+      <span class="icon" style="background:rgba(0,174,236,0.15);">⚙️</span>
+      抽奖进度
+    </div>
+    <div class="step-list" id="stepList">
+      <!-- 动态生成 -->
+    </div>
+    <!-- 实时抽取动画 -->
+    <div class="draw-stage" id="drawStage">
+      <div class="draw-stage-label" id="drawStageLabel">🎰 正在抽取...</div>
+      <div class="draw-rolling-box">
+        <span class="draw-rolling-name" id="drawRollingName">---</span>
+      </div>
+      <div class="draw-revealed-list" id="drawRevealedList"></div>
+    </div>
+  </div>
+
+  <!-- 错误 -->
+  <div class="card error-msg" id="errorMsg" style="display:none;"></div>
+
+  <!-- 结果 -->
+  <div class="card result-area" id="resultArea">
+    <div class="card-title">
+      <span class="icon" style="background:rgba(0,200,83,0.15);">🎉</span>
+      抽奖结果
+    </div>
+    <div class="result-summary" id="resultSummary"></div>
+    <div class="winner-list" id="winnerList"></div>
+    <div class="all-users-section">
+      <button class="all-users-toggle" onclick="toggleAllUsers()">
+        📋 查看全部参与用户
+      </button>
+      <div class="all-users-list" id="allUsersList"></div>
+    </div>
+  </div>
+
+  <footer>仅供学习交流使用，请遵守 B站 社区规范</footer>
+</div>
+
+<!-- 扫码登录弹窗 -->
+<div class="modal-overlay" id="qrModal">
+  <div class="modal">
+    <h3>B站 扫码登录</h3>
+    <p style="font-size:12px;color:var(--text2);margin-bottom:8px;">请使用 B站 App 扫描二维码</p>
+    <img class="qrcode-img" id="qrImage" src="" alt="二维码" />
+    <div class="qrcode-status" id="qrStatus">正在生成二维码...</div>
+    <button class="btn-close" onclick="closeQrLogin()">关闭</button>
+  </div>
+</div>
+
+<script>
+let sourceType = "video";
+let currentTaskId = null;
+
+// 步骤定义
+const STEP_DEFS = [
+  { id: "resolve",    title: "解析目标",       icon: "1" },
+  { id: "fetch",      title: "拉取评论",       icon: "2" },
+  { id: "dedup",      title: "用户去重",       icon: "3" },
+  { id: "follow",     title: "关注筛选",       icon: "4" },
+  { id: "draw",       title: "随机抽奖",       icon: "5" },
+];
+
+let activeStepIndex = -1;
+let stepElements = [];
+
+// Tab 切换
+document.getElementById("tabRow").addEventListener("click", (e) => {
+  const btn = e.target.closest(".tab-btn");
+  if (!btn) return;
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  sourceType = btn.dataset.type;
+  const label = document.getElementById("targetLabel");
+  const input = document.getElementById("targetId");
+  if (sourceType === "video") {
+    label.textContent = "视频 BV 号";
+    input.placeholder = "例如: BV1xx411c7mD";
+  } else {
+    label.textContent = "动态 ID";
+    input.placeholder = "例如: 123456789";
+  }
+});
+
+function toggleCookieArea() {
+  const checked = document.getElementById("followFilter").checked;
+  document.getElementById("cookieArea").classList.toggle("visible", checked);
+}
+
+// ---- 步骤时间线 ----
+function buildSteps(followEnabled) {
+  const container = document.getElementById("stepList");
+  const defs = followEnabled ? STEP_DEFS : STEP_DEFS.filter(s => s.id !== "follow");
+  stepElements = [];
+  container.innerHTML = defs.map((s, i) => `
+    <div class="step-item" data-step="${s.id}">
+      <div class="step-dot">
+        <span class="num">${i + 1}</span>
+        <span class="check">✓</span>
+      </div>
+      <div class="step-body">
+        <div class="step-title">${s.title}</div>
+        <div class="step-detail">等待中...</div>
+      </div>
+    </div>
+  `).join("");
+  // 缓存 DOM 引用
+  stepElements = defs.map(s => ({
+    id: s.id,
+    el: container.querySelector(`[data-step="${s.id}"]`),
+  }));
+}
+
+function setStepState(stepId, state, detail) {
+  const entry = stepElements.find(s => s.id === stepId);
+  if (!entry) return;
+  const el = entry.el;
+  const detailEl = el.querySelector(".step-detail");
+
+  el.className = "step-item " + state;
+  if (detail) detailEl.innerHTML = detail;
+
+  if (state === "active") {
+    const idx = stepElements.findIndex(s => s.id === stepId);
+    // 前面所有步骤标记为 done
+    for (let i = 0; i < idx; i++) {
+      stepElements[i].el.className = "step-item done";
+    }
+    activeStepIndex = idx;
+  }
+}
+
+function resetSteps() {
+  activeStepIndex = -1;
+  stepElements = [];
+}
+
+// ---- 抽奖流程 ----
+async function startDraw() {
+  const targetId = document.getElementById("targetId").value.trim();
+  if (!targetId) {
+    showError("请输入 BV 号或动态 ID");
+    return;
+  }
+
+  const count = parseInt(document.getElementById("count").value) || 1;
+  const maxPages = parseInt(document.getElementById("maxPages").value) || 0;
+  const seedVal = document.getElementById("seed").value;
+  const delay = parseFloat(document.getElementById("delay").value) || 0.5;
+  const seed = seedVal !== "" ? parseInt(seedVal) : null;
+  const followFilter = document.getElementById("followFilter").checked;
+  const cookie = document.getElementById("cookie").value.trim();
+
+  // 重置 UI
+  document.getElementById("errorMsg").style.display = "none";
+  document.getElementById("resultArea").classList.remove("visible");
+  document.getElementById("progressArea").classList.add("visible");
+  document.getElementById("drawStage").classList.remove("visible");
+  document.getElementById("drawRevealedList").innerHTML = "";
+  document.getElementById("drawRollingName").textContent = "---";
+  document.getElementById("drawRollingName").className = "draw-rolling-name";
+  if (rollTimer) { clearTimeout(rollTimer); rollTimer = null; }
+  document.getElementById("startBtn").disabled = true;
+
+  buildSteps(followFilter);
+
+  // 滚动到进度区
+  document.getElementById("progressArea").scrollIntoView({ behavior: "smooth" });
+
+  try {
+    const resp = await fetch("/api/draw", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source_type: sourceType,
+        target_id: targetId,
+        count, max_pages: maxPages, seed, delay,
+        follow_filter: followFilter,
+        cookie: cookie,
+      }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.error || "请求失败");
+    }
+    const { task_id } = await resp.json();
+    currentTaskId = task_id;
+
+    const evtSource = new EventSource(`/api/stream/${task_id}`);
+    evtSource.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      handleEvent(msg);
+      if (msg.event === "done" || msg.event === "error") {
+        evtSource.close();
+        document.getElementById("startBtn").disabled = false;
+      }
+    };
+    evtSource.onerror = () => {
+      evtSource.close();
+      document.getElementById("startBtn").disabled = false;
+      showError("连接中断，请重试");
+    };
+  } catch (err) {
+    document.getElementById("startBtn").disabled = false;
+    showError(err.message);
+  }
+}
+
+function handleEvent(msg) {
+  const { event, data } = msg;
+
+  switch (event) {
+    case "progress":
+      handleProgress(data);
+      break;
+    case "roll":
+      startRollAnimation(data);
+      break;
+    case "winner_reveal":
+      revealWinner(data);
+      break;
+    case "error":
+      showError(data.message || "未知错误");
+      break;
+    case "result":
+      handleProgress({ step: "draw_done", message: "抽奖完成！" });
+      showResult(data);
+      break;
+  }
+}
+
+function handleProgress(data) {
+  const step = data.step;
+
+  switch (step) {
+    case "resolve":
+      setStepState("resolve", "active", '<span class="step-spinner"></span>正在解析目标信息...');
+      break;
+    case "resolve_done":
+      setStepState("resolve", "done",
+        `<span class="tag">${data.title || '目标'}</span>` +
+        (data.up_name ? `UP主: <span class="highlight">${escHtml(data.up_name)}</span>` : ''));
+      setStepState("fetch", "active", '<span class="step-spinner"></span>正在获取评论...');
+      break;
+    case "fetching":
+      setStepState("fetch", "active",
+        `<span class="step-spinner"></span>已获取 <span class="highlight">${data.fetched}</span> 条评论...`);
+      break;
+    case "fetch_done":
+      setStepState("fetch", "done",
+        `共获取 <span class="highlight">${data.total}</span> 条评论（含子评论）`);
+      setStepState("dedup", "active", '<span class="step-spinner"></span>正在去重...');
+      break;
+    case "dedup_done":
+      setStepState("dedup", "done",
+        `去重后 <span class="highlight">${data.unique_count}</span> 个独立用户`);
+      // 检查是否有 follow 步骤
+      if (stepElements.some(s => s.id === "follow")) {
+        setStepState("follow", "active",
+          '<span class="step-spinner"></span>正在获取粉丝列表，筛选关注者...');
+      } else {
+        setStepState("draw", "active", '<span class="step-spinner"></span>正在随机抽取...');
+      }
+      break;
+    case "follow_filter":
+      setStepState("follow", "active",
+        `<span class="step-spinner"></span>${data.message}`);
+      break;
+    case "follow_filter_progress":
+      setStepState("follow", "active",
+        `已获取 <span class="highlight">${data.follower_count}</span> 名粉丝，正在匹配评论用户...`);
+      break;
+    case "follow_filter_done":
+      setStepState("follow", "done",
+        `筛选后 <span class="highlight">${data.filtered_count}</span> 个关注者`);
+      setStepState("draw", "active", '<span class="step-spinner"></span>正在随机抽取...');
+      break;
+    case "follow_filter_error":
+      setStepState("follow", "error",
+        `筛选失败: ${escHtml(data.message || '')}`);
+      setStepState("draw", "active", '<span class="step-spinner"></span>正在随机抽取...');
+      break;
+    case "draw":
+    case "draw_start":
+      setStepState("draw", "active",
+        `<span class="step-spinner"></span>${data.message || '正在随机抽取...'}`);
+      // 显示抽取动画区域
+      document.getElementById("drawStage").classList.add("visible");
+      document.getElementById("drawRevealedList").innerHTML = "";
+      document.getElementById("drawRollingName").textContent = "---";
+      document.getElementById("drawRollingName").className = "draw-rolling-name";
+      document.getElementById("drawStageLabel").textContent =
+        `🎰 第 1 / ${data.winner_count || '?'} 位中奖者`;
+      break;
+    case "draw_done":
+      setStepState("draw", "done", '抽奖完成！');
+      // 隐藏抽取动画
+      document.getElementById("drawStage").classList.remove("visible");
+      break;
+  }
+}
+
+function showError(msg) {
+  setStepState("resolve", "error", msg);
+  const el = document.getElementById("errorMsg");
+  el.textContent = "❌ " + msg;
+  el.style.display = "block";
+}
+
+// ---- 实时抽取动画 ----
+let rollTimer = null;
+let rollIterations = 0;
+const ROLL_MAX = 25;  // 最大滚动次数
+const ROLL_INTERVAL_START = 40;  // 初始滚动间隔 (ms)
+const ROLL_INTERVAL_END = 120;    // 最终滚动间隔 (ms)
+
+function startRollAnimation(data) {
+  const { round, total, all_names, target_name } = data;
+  const nameEl = document.getElementById("drawRollingName");
+  const labelEl = document.getElementById("drawStageLabel");
+
+  labelEl.textContent = `🎰 第 ${round} / ${total} 位中奖者`;
+  nameEl.className = "draw-rolling-name blur";
+  nameEl.textContent = all_names[Math.floor(Math.random() * all_names.length)];
+
+  // 清除之前的定时器
+  if (rollTimer) { clearInterval(rollTimer); clearTimeout(rollTimer); rollTimer = null; }
+  rollIterations = 0;
+
+  function tick() {
+    rollIterations++;
+    if (rollIterations >= ROLL_MAX) {
+      nameEl.textContent = target_name;
+      nameEl.className = "draw-rolling-name reveal";
+      spawnConfetti(nameEl);
+      return;
+    }
+    const progress = rollIterations / ROLL_MAX;
+    const interval = ROLL_INTERVAL_START + (ROLL_INTERVAL_END - ROLL_INTERVAL_START) * progress;
+    nameEl.textContent = all_names[Math.floor(Math.random() * all_names.length)];
+    rollTimer = setTimeout(tick, interval);
+  }
+
+  rollTimer = setTimeout(tick, ROLL_INTERVAL_START);
+}
+
+function revealWinner(data) {
+  const { winner, round, total } = data;
+  const list = document.getElementById("drawRevealedList");
+
+  const card = document.createElement("div");
+  card.className = "draw-winner-card";
+  card.innerHTML = `
+    <div class="name">🏆 ${escHtml(winner.uname)}</div>
+    <div class="uid">UID: ${winner.mid}</div>
+    <div class="comment">${escHtml((winner.content || "").slice(0, 30))}</div>
+  `;
+  list.appendChild(card);
+
+  // 滚动到最新中奖者
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function spawnConfetti(el) {
+  const rect = el.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+
+  const container = document.createElement("div");
+  container.className = "draw-confetti";
+  container.style.left = cx + "px";
+  container.style.top = cy + "px";
+  document.body.appendChild(container);
+
+  const colors = ["#ffd700", "#ff6b6b", "#00aeec", "#fb7299", "#00c853", "#ff9800", "#9c27b0"];
+  for (let i = 0; i < 30; i++) {
+    const piece = document.createElement("div");
+    piece.className = "confetti-piece";
+    piece.style.background = colors[Math.floor(Math.random() * colors.length)];
+    piece.style.left = (Math.random() - 0.5) * 200 + "px";
+    piece.style.top = (Math.random() - 0.5) * 100 + "px";
+    piece.style.animationDelay = Math.random() * 0.5 + "s";
+    container.appendChild(piece);
+  }
+
+  setTimeout(() => container.remove(), 2000);
+}
+
+function showResult(data) {
+  // 完成所有步骤
+  stepElements.forEach(s => {
+    if (!s.el.classList.contains("done") && !s.el.classList.contains("error")) {
+      s.el.className = "step-item done";
+    }
+  });
+
+  const area = document.getElementById("resultArea");
+  area.classList.add("visible");
+
+  let statsHtml = `
+    <div class="stat">
+      <div class="stat-value">${data.total_comments}</div>
+      <div class="stat-label">评论总数</div>
+    </div>
+    <div class="stat">
+      <div class="stat-value">${data.unique_count}</div>
+      <div class="stat-label">${data.follow_filter_enabled ? '关注者数' : '去重用户'}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-value">${data.winner_count}</div>
+      <div class="stat-label">中奖人数</div>
+    </div>
+  `;
+  document.getElementById("resultSummary").innerHTML = statsHtml;
+
+  const winnerList = document.getElementById("winnerList");
+  winnerList.innerHTML = data.winners.map((w, i) => `
+    <div class="winner-item">
+      <div class="winner-rank">${i + 1}</div>
+      <div class="winner-info">
+        <div class="winner-name">${escHtml(w.uname)}</div>
+        <div class="winner-uid">UID: ${w.mid}</div>
+        <div class="winner-comment">${escHtml(w.content || "")}</div>
+      </div>
+      <a class="winner-link" href="https://space.bilibili.com/${w.mid}" target="_blank">空间 &rarr;</a>
+    </div>
+  `).join("");
+
+  const allList = document.getElementById("allUsersList");
+  allList.innerHTML = data.all_users.map((u, i) => `
+    <div class="user-row">
+      <span>${i + 1}. ${escHtml(u.uname)} (UID: ${u.mid})</span>
+      <span style="color:var(--text2)">${escHtml((u.content || "").slice(0, 30))}</span>
+    </div>
+  `).join("");
+  allList.classList.remove("open");
+
+  area.scrollIntoView({ behavior: "smooth" });
+}
+
+function toggleAllUsers() {
+  document.getElementById("allUsersList").classList.toggle("open");
+}
+
+function escHtml(s) {
+  const div = document.createElement("div");
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+// ---- 扫码登录 ----
+let qrPollTimer = null;
+let qrKey = null;
+
+async function showQrLogin() {
+  document.getElementById("qrModal").classList.add("visible");
+  document.getElementById("qrImage").src = "";
+  document.getElementById("qrStatus").textContent = "正在生成二维码...";
+  document.getElementById("qrStatus").className = "qrcode-status";
+
+  try {
+    const resp = await fetch("/api/qrcode/generate", { method: "POST" });
+    const data = await resp.json();
+    if (data.error) {
+      document.getElementById("qrStatus").textContent = data.error;
+      document.getElementById("qrStatus").className = "qrcode-status error";
+      return;
+    }
+    qrKey = data.qrcode_key;
+    document.getElementById("qrImage").src = data.qrcode_image;
+    document.getElementById("qrStatus").textContent = "请使用 B站 App 扫码";
+    document.getElementById("qrStatus").className = "qrcode-status";
+    startPolling();
+  } catch (err) {
+    document.getElementById("qrStatus").textContent = "生成二维码失败: " + err.message;
+    document.getElementById("qrStatus").className = "qrcode-status error";
+  }
+}
+
+function closeQrLogin() {
+  document.getElementById("qrModal").classList.remove("visible");
+  if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = null; }
+  qrKey = null;
+}
+
+function startPolling() {
+  if (qrPollTimer) clearInterval(qrPollTimer);
+  qrPollTimer = setInterval(async () => {
+    if (!qrKey) { clearInterval(qrPollTimer); return; }
+    try {
+      const resp = await fetch("/api/qrcode/poll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ qrcode_key: qrKey }),
+      });
+      const data = await resp.json();
+      const statusEl = document.getElementById("qrStatus");
+      if (data.status === "confirmed") {
+        clearInterval(qrPollTimer);
+        statusEl.textContent = "登录成功！Cookie 已自动填入";
+        statusEl.className = "qrcode-status success";
+        document.getElementById("cookie").value = data.cookie;
+        setTimeout(closeQrLogin, 1500);
+      } else if (data.status === "scanned") {
+        statusEl.textContent = "已扫码，请在手机上确认";
+        statusEl.className = "qrcode-status";
+      } else if (data.status === "expired") {
+        clearInterval(qrPollTimer);
+        statusEl.textContent = "二维码已过期，请刷新";
+        statusEl.className = "qrcode-status error";
+      } else if (data.status === "error") {
+        statusEl.textContent = data.message || "出错了";
+        statusEl.className = "qrcode-status error";
+      }
+    } catch (err) { /* ignore */ }
+  }, 2000);
+}
+</script>
+</body>
+</html>
