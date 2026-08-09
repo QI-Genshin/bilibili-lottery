@@ -24,21 +24,33 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller qrcode
 
-      - name: Build EXE
+      - name: Build GUI EXE
         run: |
-          pyinstaller --onefile --name "B站抽奖工具" --add-data "templates;templates" --hidden-import qrcode --hidden-import flask --hidden-import requests --collect-all qrcode web_app.py
+          pyinstaller --onefile --noconsole --name "B站抽奖工具-GUI" --hidden-import PySide6 --hidden-import qrcode --hidden-import requests --collect-all PySide6 --collect-all qrcode gui_app.py
 
-      - name: Upload artifact
+      - name: Build Web EXE
+        run: |
+          pyinstaller --onefile --name "B站抽奖工具-Web" --add-data "templates;templates" --hidden-import qrcode --hidden-import flask --hidden-import requests --collect-all qrcode web_app.py
+
+      - name: Upload GUI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: B站抽奖工具-windows
-          path: dist/B站抽奖工具.exe
+          name: B站抽奖工具-GUI-windows
+          path: dist/B站抽奖工具-GUI.exe
+
+      - name: Upload Web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: B站抽奖工具-Web-windows
+          path: dist/B站抽奖工具-Web.exe
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/B站抽奖工具.exe
+          files: |
+            dist/B站抽奖工具-GUI.exe
+            dist/B站抽奖工具-Web.exe
           name: ${{ github.ref_name }}
           draft: false
           prerelease: false
