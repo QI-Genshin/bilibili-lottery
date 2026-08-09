@@ -10,7 +10,7 @@ import time
 import random
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
 
 import qrcode
 import requests
@@ -52,7 +52,6 @@ class DrawWorker(threading.Thread):
         self._running = False
 
     def _emit(self, key: str, data: dict):
-        """线程安全地调用回调"""
         if key in self.cb and self._running:
             self.cb[key](data)
 
@@ -69,7 +68,7 @@ class DrawWorker(threading.Thread):
             cookie_str = p.get("cookie", "").strip()
             cookies = _parse_cookie(cookie_str) if cookie_str else None
 
-            # 第1步
+            # 第1步：解析目标
             self._emit("progress", {"step": "resolve", "state": "active", "detail": "正在解析目标信息..."})
             if source_type == "video":
                 info = resolve_bvid(target_id)
@@ -79,14 +78,23 @@ class DrawWorker(threading.Thread):
             up_mid = info.get("up_mid", 0)
             up_name = info.get("up_name", "")
             title = info.get("title") or info.get("description", "")
+
+            detail_parts = []
+            if source_type == "video":
+                detail_parts.append(f"视频: {title}")
+            else:
+                detail_parts.append(f"动态: {title}")
+            if up_name:
+                detail_parts.append(f"UP主: {up_name}")
+
             self._emit("progress", {"step": "resolve_done", "state": "done",
-                "detail": f"{'视频' if source_type == 'video' else '动态'}: {title}" + (f"\nUP主: {up_name}" if up_name else ""),
+                "detail": "\n".join(detail_parts),
                 "up_name": up_name, "up_mid": up_mid})
 
             oid = info["oid"]
             comment_type = 1 if source_type == "video" else 17
 
-            # 第2步
+            # 第2步：拉取评论
             self._emit("progress", {"step": "fetch", "state": "active", "detail": "正在获取评论..."})
             users = []
             for comment in fetch_comments(oid=oid, comment_type=comment_type, max_pages=max_pages, delay=delay):
@@ -99,40 +107,40 @@ class DrawWorker(threading.Thread):
             self._emit("progress", {"step": "fetch_done", "state": "done",
                 "detail": f"共获取 {len(users)} 条评论（含子评论）"})
             if not users:
-                self._emit("error", {"message": "没有获取到任何评论"})
+                self._emit("error", {"message": "没有获取到任何评论", "step": "fetch"})
                 return
 
-            # 第3步
+            # 第3步：去重
             self._emit("progress", {"step": "dedup", "state": "active", "detail": "正在去重..."})
             unique_users = deduplicate_users(users)
             self._emit("progress", {"step": "dedup_done", "state": "done",
-                "detail": f"去重后 {len(unique_users)} 个独立用户"})
+                "detail": f"去重前 {len(users)} 条 -> 去重后 {len(unique_users)} 个独立用户"})
             if not unique_users:
-                self._emit("error", {"message": "没有可参与抽奖的用户"})
+                self._emit("error", {"message": "没有可参与抽奖的用户", "step": "dedup"})
                 return
 
-            # 第4步
+            # 第4步：关注筛选（可选）
             filtered_count = 0
             if follow_filter and up_mid:
                 self._emit("progress", {"step": "follow", "state": "active",
-                    "detail": f"正在获取「{up_name}」的粉丝列表..."})
+                    "detail": f"正在获取 [{up_name}] 的粉丝列表..."})
                 try:
                     follower_set = fetch_followers(up_mid, cookies=cookies, delay=delay)
                     self._emit("progress", {"step": "follow_progress", "state": "active",
-                        "detail": f"已获取 {len(follower_set)} 名粉丝，正在匹配..."})
+                        "detail": f"已获取 {len(follower_set)} 名粉丝，正在匹配评论用户..."})
                     unique_users = [u for u in unique_users if u["mid"] in follower_set]
                     filtered_count = len(unique_users)
                     self._emit("progress", {"step": "follow_done", "state": "done",
-                        "detail": f"筛选后 {filtered_count} 个关注者"})
+                        "detail": f"筛选后 {filtered_count} 个关注者参与抽奖"})
                 except RuntimeError as e:
                     self._emit("progress", {"step": "follow_error", "state": "error",
                         "detail": f"筛选失败: {e}"})
 
             if not unique_users:
-                self._emit("error", {"message": "筛选后没有可参与抽奖的用户"})
+                self._emit("error", {"message": "筛选后没有可参与抽奖的用户", "step": "follow"})
                 return
 
-            # 第5步
+            # 第5步：抽奖
             self._emit("progress", {"step": "draw_start", "state": "active",
                 "detail": f"从 {len(unique_users)} 名用户中抽取 {count} 名...",
                 "winner_count": count})
@@ -157,7 +165,7 @@ class DrawWorker(threading.Thread):
                 "follow_filter_enabled": follow_filter, "up_name": up_name, "up_mid": up_mid,
             })
         except Exception as e:
-            self._emit("error", {"message": str(e)})
+            self._emit("error", {"message": str(e), "step": "resolve"})
 
 
 class QrLoginDialog(tk.Toplevel):
@@ -176,13 +184,11 @@ class QrLoginDialog(tk.Toplevel):
         self.qrcode_key = None
         self.polling = True
 
-        # 标题
         tk.Label(self, text="B站 扫码登录", font=("", 16, "bold"),
                  fg=TEXT, bg=BG).pack(pady=(20, 4))
         tk.Label(self, text="请使用 B站 App 扫描二维码", font=("", 11),
                  fg=TEXT2, bg=BG).pack()
 
-        # 二维码占位
         self.qr_label = tk.Label(self, text="正在生成二维码...", bg="white", fg="#333",
                                  width=24, height=12, relief="flat")
         self.qr_label.pack(pady=12)
@@ -258,7 +264,7 @@ class QrLoginDialog(tk.Toplevel):
                     if c.name not in [p.split("=")[0] for p in parts]:
                         parts.append(f"{c.name}={c.value}")
                 cookie_str = "; ".join(parts)
-                self.status_label.config(text="✅ 登录成功！", fg=SUCCESS)
+                self.status_label.config(text="[OK] 登录成功！", fg=SUCCESS)
                 self.polling = False
                 self.after(800, lambda: (self.on_success(cookie_str), self.destroy()))
             elif code == 86090:
@@ -280,10 +286,10 @@ class StepItem(tk.Frame):
         self.step_id = step_id
         self.index = index
 
-        # 圆形指示器（用 Label 模拟）
-        self.dot = tk.Label(self, text=str(index), font=("", 12, "bold"),
-                            width=2, height=1, fg=TEXT2, bg=SURFACE2,
-                            relief="solid", bd=2,
+        # 圆形指示器
+        self.dot = tk.Label(self, text=str(index), font=("", 11, "bold"),
+                            width=3, height=1, fg=TEXT2, bg=SURFACE2,
+                            relief="flat",
                             highlightthickness=2, highlightbackground=BORDER,
                             highlightcolor=BORDER)
         self.dot.pack(side="left", padx=(0, 12), pady=2)
@@ -310,17 +316,17 @@ class StepItem(tk.Frame):
             self.title_label.config(fg=TEXT2)
             self.detail_label.config(fg=TEXT2)
         elif state == "active":
-            self.dot.config(text="⟳", fg=ACCENT2, bg="#0a2a3a",
+            self.dot.config(text="...", fg=ACCENT2, bg="#0a2a3a",
                             highlightbackground=ACCENT2)
             self.title_label.config(fg=TEXT)
             self.detail_label.config(fg=ACCENT2)
         elif state == "done":
-            self.dot.config(text="✓", fg=SUCCESS, bg="#0a2a18",
+            self.dot.config(text="OK", fg=SUCCESS, bg="#0a2a18",
                             highlightbackground=SUCCESS)
             self.title_label.config(fg=TEXT)
             self.detail_label.config(fg=TEXT2)
         elif state == "error":
-            self.dot.config(text="✕", fg=ERROR, bg="#2a0a0a",
+            self.dot.config(text="X", fg=ERROR, bg="#2a0a0a",
                             highlightbackground=ERROR)
             self.title_label.config(fg=ERROR)
             self.detail_label.config(fg=ERROR)
@@ -333,25 +339,23 @@ class App:
         self.root = tk.Tk()
         self.root.title("B站评论区抽奖")
         self.root.configure(bg=BG)
-        self.root.geometry("620x750")
-        self.root.minsize(560, 650)
+        self.root.geometry("620x780")
+        self.root.minsize(560, 680)
 
         self.worker = None
         self.roll_after_id = None
         self.roll_iterations = 0
         self.ROLL_MAX = 25
         self.step_widgets = {}
+        self.current_step = "resolve"
 
         self._build_ui()
 
     def _build_ui(self):
-        # 配置 ttk 样式
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("TFrame", background=BG)
         style.configure("TLabel", background=BG, foreground=TEXT, font=("", 12))
-        style.configure("Card.TFrame", background=SURFACE)
-        style.configure("Card.TLabel", background=SURFACE, foreground=TEXT)
         style.configure("TEntry", fieldbackground=SURFACE2, foreground=TEXT,
                         bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER)
         style.configure("TSpinbox", fieldbackground=SURFACE2, foreground=TEXT,
@@ -370,38 +374,68 @@ class App:
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
-        # 鼠标滚轮支持
         def _on_wheel(event):
             canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
         canvas.bind_all("<MouseWheel>", _on_wheel)
 
-        content = tk.Frame(self.main_frame, bg=BG)
-        content.pack(fill="both", expand=True, padx=24, pady=24)
+        self.content = tk.Frame(self.main_frame, bg=BG)
+        self.content.pack(fill="both", expand=True, padx=24, pady=24)
 
         # ---- 标题 ----
-        tk.Label(content, text="B站评论区抽奖", font=("", 22, "bold"),
+        tk.Label(self.content, text="B站评论区抽奖", font=("", 22, "bold"),
                  fg=ACCENT, bg=BG).pack()
-        tk.Label(content, text="从视频或动态的评论区中随机抽取幸运用户",
+        tk.Label(self.content, text="从视频或动态的评论区中随机抽取幸运用户",
                  font=("", 11), fg=TEXT2, bg=BG).pack(pady=(4, 16))
 
         # ---- 抽奖设置卡片 ----
-        card1 = self._card(content, "🎯 抽奖设置")
+        self.settings_card = self._make_card(self.content, "[ 抽奖设置 ]")
+        self.settings_card.master.pack(fill="x", pady=(0, 12))
+        self._build_settings(self.settings_card)
 
+        # ---- 进度卡片 ----
+        self.progress_card = self._make_card(self.content, "[ 抽奖进度 ]")
+        self._build_progress(self.progress_card)
+
+        # ---- 错误标签 ----
+        self.error_label = tk.Label(self.content, text="", font=("", 12), fg=ERROR, bg=BG,
+                                    wraplength=540, justify="left")
+
+        # ---- 结果卡片 ----
+        self.result_card = self._make_card(self.content, "[ 抽奖结果 ]")
+        self._build_result(self.result_card)
+
+        # 初始隐藏进度、错误、结果
+        self._hide_progress()
+        self._hide_error()
+        self._hide_result()
+
+    def _make_card(self, parent, title: str) -> tk.Frame:
+        """创建卡片容器（不自动 pack，由调用者控制）"""
+        card = tk.Frame(parent, bg=SURFACE, relief="solid", bd=1,
+                        highlightbackground=BORDER, highlightthickness=1)
+        tk.Label(card, text=title, font=("", 14, "bold"), fg=TEXT, bg=SURFACE,
+                 anchor="w").pack(fill="x", padx=16, pady=(14, 10))
+        inner = tk.Frame(card, bg=SURFACE)
+        inner.pack(fill="x", padx=16, pady=(0, 16))
+        return inner
+
+    def _build_settings(self, card):
+        """构建设置区域"""
         # 来源类型
-        src_frame = tk.Frame(card1, bg=SURFACE)
+        src_frame = tk.Frame(card, bg=SURFACE)
         src_frame.pack(fill="x", pady=(0, 10))
         self.src_var = tk.StringVar(value="video")
-        tk.Radiobutton(src_frame, text="📺 视频评论区", variable=self.src_var,
+        tk.Radiobutton(src_frame, text="视频评论区", variable=self.src_var,
                        value="video", bg=SURFACE, fg=TEXT2, selectcolor=SURFACE2,
                        activebackground=SURFACE, activeforeground=TEXT,
-                       command=self._on_src_change).pack(side="left", padx=(0, 8))
-        tk.Radiobutton(src_frame, text="📢 动态评论区", variable=self.src_var,
+                       command=self._on_src_change).pack(side="left", padx=(0, 16))
+        tk.Radiobutton(src_frame, text="动态评论区", variable=self.src_var,
                        value="dynamic", bg=SURFACE, fg=TEXT2, selectcolor=SURFACE2,
                        activebackground=SURFACE, activeforeground=TEXT,
                        command=self._on_src_change).pack(side="left")
 
         # 目标 ID
-        id_frame = tk.Frame(card1, bg=SURFACE)
+        id_frame = tk.Frame(card, bg=SURFACE)
         id_frame.pack(fill="x", pady=(0, 8))
         self.target_label = tk.Label(id_frame, text="视频 BV 号:", bg=SURFACE, fg=TEXT2, font=("", 12))
         self.target_label.pack(side="left", padx=(0, 8))
@@ -410,7 +444,7 @@ class App:
         self.entry_target.pack(side="left", fill="x", expand=True, ipady=4)
 
         # 参数行 1
-        p1 = tk.Frame(card1, bg=SURFACE)
+        p1 = tk.Frame(card, bg=SURFACE)
         p1.pack(fill="x", pady=(0, 8))
         tk.Label(p1, text="中奖人数:", bg=SURFACE, fg=TEXT2, font=("", 12)).pack(side="left")
         self.spin_count = tk.Spinbox(p1, from_=1, to=100, width=5, bg=SURFACE2, fg=TEXT,
@@ -422,7 +456,7 @@ class App:
         self.spin_pages.pack(side="left", padx=(4, 0))
 
         # 参数行 2
-        p2 = tk.Frame(card1, bg=SURFACE)
+        p2 = tk.Frame(card, bg=SURFACE)
         p2.pack(fill="x", pady=(0, 8))
         tk.Label(p2, text="随机种子(-1=随机):", bg=SURFACE, fg=TEXT2, font=("", 12)).pack(side="left")
         self.spin_seed = tk.Spinbox(p2, from_=-1, to=999999, width=8, bg=SURFACE2, fg=TEXT,
@@ -436,12 +470,12 @@ class App:
         self.spin_delay.insert(0, "0.5")
 
         # 分隔线
-        sep = tk.Frame(card1, bg=BORDER, height=1)
+        sep = tk.Frame(card, bg=BORDER, height=1)
         sep.pack(fill="x", pady=10)
 
         # 关注筛选
         self.follow_var = tk.BooleanVar(value=False)
-        self.chk_follow = tk.Checkbutton(card1, text="仅限关注了 UP 主的用户参与",
+        self.chk_follow = tk.Checkbutton(card, text="仅限关注了 UP 主的用户参与",
                                          variable=self.follow_var, bg=SURFACE, fg=TEXT2,
                                          selectcolor=SURFACE2, activebackground=SURFACE,
                                          activeforeground=TEXT, font=("", 12),
@@ -449,7 +483,7 @@ class App:
         self.chk_follow.pack(anchor="w", pady=(0, 6))
 
         # Cookie 区域
-        self.cookie_frame = tk.Frame(card1, bg=SURFACE)
+        self.cookie_frame = tk.Frame(card, bg=SURFACE)
         tk.Label(self.cookie_frame, text="B站 Cookie（用于查询粉丝列表）:",
                  bg=SURFACE, fg=TEXT2, font=("", 11)).pack(anchor="w")
         self.txt_cookie = tk.Text(self.cookie_frame, height=3, bg=SURFACE2, fg=TEXT,
@@ -463,27 +497,24 @@ class App:
                                 relief="flat", font=("", 11), padx=10, pady=4,
                                 activebackground=SURFACE2, activeforeground=ACCENT2)
         self.btn_qr.pack(side="left")
-        tk.Label(btn_row, text="提示：点击扫码登录使用 B站 App 自动获取",
+        tk.Label(btn_row, text="点击扫码登录使用 B站 App 自动获取",
                  bg=SURFACE, fg="#ff9800", font=("", 9)).pack(side="left", padx=10)
-        self.cookie_frame.pack(fill="x", pady=(0, 10))
-        self.cookie_frame.pack_forget()
+        # cookie_frame 默认隐藏
 
         # 开始按钮
-        self.btn_start = tk.Button(card1, text="开始抽奖", command=self._start_draw,
+        self.btn_start = tk.Button(card, text="开始抽奖", command=self._start_draw,
                                    bg=ACCENT, fg="white", relief="flat", font=("", 14, "bold"),
                                    pady=10, activebackground="#e0557d", activeforeground="white")
         self.btn_start.pack(fill="x")
 
-        # ---- 进度卡片 ----
-        self.progress_card = self._card(content, "⚙️ 抽奖进度")
-        self.progress_card.pack_forget()
-
-        self.steps_frame = tk.Frame(self.progress_card, bg=SURFACE)
+    def _build_progress(self, card):
+        """构建进度区域"""
+        self.steps_frame = tk.Frame(card, bg=SURFACE)
         self.steps_frame.pack(fill="x", pady=(0, 10))
 
         # 抽取动画区
-        self.draw_frame = tk.Frame(self.progress_card, bg=SURFACE2)
-        self.draw_label = tk.Label(self.draw_frame, text="🎰 正在抽取...",
+        self.draw_frame = tk.Frame(card, bg=SURFACE2)
+        self.draw_label = tk.Label(self.draw_frame, text="正在抽取...",
                                    font=("", 13, "bold"), fg=ACCENT2, bg=SURFACE2)
         self.draw_label.pack(pady=(10, 6))
         self.rolling_label = tk.Label(self.draw_frame, text="---", font=("", 20, "bold"),
@@ -492,41 +523,19 @@ class App:
         self.rolling_label.pack(pady=(0, 10))
         self.revealed_frame = tk.Frame(self.draw_frame, bg=SURFACE2)
         self.revealed_frame.pack(fill="x", padx=10, pady=(0, 10))
-        self.draw_frame.pack_forget()
 
-        # ---- 错误标签 ----
-        self.error_label = tk.Label(content, text="", font=("", 12), fg=ERROR, bg=BG,
-                                    wraplength=540, justify="left")
-        self.error_label.pack_forget()
-
-        # ---- 结果卡片 ----
-        self.result_card = self._card(content, "🎉 抽奖结果")
-        self.result_card.pack_forget()
-
-        # 统计行
-        stats = tk.Frame(self.result_card, bg=SURFACE)
+    def _build_result(self, card):
+        """构建结果区域"""
+        stats = tk.Frame(card, bg=SURFACE)
         stats.pack(fill="x", pady=(0, 12))
-        self.stat_comments = self._stat(stats, "0", "评论总数")
-        self.stat_users = self._stat(stats, "0", "去重用户")
-        self.stat_winners = self._stat(stats, "0", "中奖人数")
+        self.stat_comments = self._make_stat(stats, "0", "评论总数")
+        self.stat_users = self._make_stat(stats, "0", "去重用户")
+        self.stat_winners = self._make_stat(stats, "0", "中奖人数")
 
-        # 中奖者列表
-        self.winners_frame = tk.Frame(self.result_card, bg=SURFACE)
+        self.winners_frame = tk.Frame(card, bg=SURFACE)
         self.winners_frame.pack(fill="x")
 
-    def _card(self, parent, title: str) -> tk.Frame:
-        """创建一个卡片容器"""
-        card = tk.Frame(parent, bg=SURFACE, relief="solid", bd=1,
-                        highlightbackground=BORDER, highlightthickness=1)
-        card.pack(fill="x", pady=(0, 12))
-        tk.Label(card, text=title, font=("", 14, "bold"), fg=TEXT, bg=SURFACE,
-                 anchor="w").pack(fill="x", padx=16, pady=(14, 10))
-        inner = tk.Frame(card, bg=SURFACE)
-        inner.pack(fill="x", padx=16, pady=(0, 16))
-        return inner
-
-    def _stat(self, parent, value: str, label: str) -> tk.Frame:
-        """创建统计卡片"""
+    def _make_stat(self, parent, value: str, label: str) -> tk.Frame:
         card = tk.Frame(parent, bg=SURFACE2, relief="flat")
         card.pack(side="left", fill="x", expand=True, padx=4)
         val = tk.Label(card, text=value, font=("", 22, "bold"), fg=ACCENT, bg=SURFACE2)
@@ -537,15 +546,48 @@ class App:
         card.lbl_label = lbl
         return card
 
+    # ---- 显示/隐藏区域 ----
+    def _show_progress(self):
+        self.progress_card.master.pack(fill="x", pady=(0, 12), after=self.settings_card.master)
+
+    def _hide_progress(self):
+        self.progress_card.master.pack_forget()
+
+    def _show_error(self):
+        # 错误标签放在进度卡片之后（如果可见），否则放在设置卡片之后
+        anchor = (self.progress_card.master if self.progress_card.master.winfo_ismapped()
+                  else self.settings_card.master)
+        self.error_label.pack(fill="x", pady=(0, 12), after=anchor)
+
+    def _hide_error(self):
+        self.error_label.pack_forget()
+
+    def _show_result(self):
+        # 结果卡片放在错误标签之后（如果可见），否则放在进度卡片之后
+        if self.error_label.winfo_ismapped():
+            anchor = self.error_label
+        elif self.progress_card.master.winfo_ismapped():
+            anchor = self.progress_card.master
+        else:
+            anchor = self.settings_card.master
+        self.result_card.master.pack(fill="x", pady=(0, 12), after=anchor)
+
+    def _hide_result(self):
+        self.result_card.master.pack_forget()
+
+    def _show_draw_frame(self):
+        self.draw_frame.pack(fill="x", pady=(8, 0), after=self.steps_frame)
+
+    def _hide_draw_frame(self):
+        self.draw_frame.pack_forget()
+
+    # ---- 事件处理 ----
     def _on_src_change(self):
         if self.src_var.get() == "video":
             self.target_label.config(text="视频 BV 号:")
-            self.entry_target.delete(0, "end")
-            self.entry_target.insert(0, "")
         else:
             self.target_label.config(text="动态 ID:")
-            self.entry_target.delete(0, "end")
-            self.entry_target.insert(0, "")
+        self.entry_target.delete(0, "end")
 
     def _toggle_cookie(self):
         if self.follow_var.get():
@@ -581,7 +623,8 @@ class App:
     def _start_draw(self):
         target_id = self.entry_target.get().strip()
         if not target_id:
-            self._show_error("请输入 BV 号或动态 ID")
+            self.error_label.config(text="[!] 请输入 BV 号或动态 ID")
+            self._show_error()
             return
 
         source_type = self.src_var.get()
@@ -594,11 +637,12 @@ class App:
         cookie = self.txt_cookie.get("1.0", "end").strip()
 
         # 重置 UI
-        self.error_label.pack_forget()
-        self.result_card.pack_forget()
-        self.progress_card.pack(fill="x", pady=(0, 12), before=self.error_label)
-        self.draw_frame.pack_forget()
+        self._hide_error()
+        self._hide_result()
+        self._hide_draw_frame()
+        self._show_progress()
         self.btn_start.config(state="disabled")
+        self.current_step = "resolve"
 
         # 清除旧中奖者
         for child in self.revealed_frame.winfo_children():
@@ -616,7 +660,7 @@ class App:
             "roll": lambda data: self.root.after(0, lambda: self._on_roll(data)),
             "reveal": lambda data: self.root.after(0, lambda: self._on_reveal(data)),
             "result": lambda data: self.root.after(0, lambda: self._on_result(data)),
-            "error": lambda data: self.root.after(0, lambda: self._on_error(data["message"])),
+            "error": lambda data: self.root.after(0, lambda: self._on_error(data)),
         })
         self.worker.start()
 
@@ -625,52 +669,48 @@ class App:
         state = data.get("state", "")
         detail = data.get("detail", "")
 
-        mapping = {
-            "resolve": ("resolve",), "resolve_done": ("resolve",),
-            "fetch": ("fetch",), "fetching": ("fetch",), "fetch_done": ("fetch",),
-            "dedup": ("dedup",), "dedup_done": ("dedup",),
-            "follow": ("follow",), "follow_progress": ("follow",),
-            "follow_done": ("follow",), "follow_error": ("follow",),
-            "draw_start": ("draw",), "draw_done": ("draw",),
-        }
-
         if step == "resolve":
+            self.current_step = "resolve"
             self._set_step("resolve", "active", "正在解析目标信息...")
         elif step == "resolve_done":
             self._set_step("resolve", "done", detail)
+            self.current_step = "fetch"
             self._set_step("fetch", "active", "正在获取评论...")
         elif step in ("fetch", "fetching"):
+            self.current_step = "fetch"
             self._set_step("fetch", "active", detail or "正在获取评论...")
         elif step == "fetch_done":
             self._set_step("fetch", "done", detail)
+            self.current_step = "dedup"
             self._set_step("dedup", "active", "正在去重...")
         elif step == "dedup":
+            self.current_step = "dedup"
             self._set_step("dedup", "active", "正在去重...")
         elif step == "dedup_done":
             self._set_step("dedup", "done", detail)
             if "follow" in self.step_widgets:
+                self.current_step = "follow"
                 self._set_step("follow", "active", "正在获取粉丝列表...")
             else:
+                self.current_step = "draw"
                 self._set_step("draw", "active", "正在随机抽取...")
         elif step in ("follow", "follow_progress"):
+            self.current_step = "follow"
             self._set_step("follow", "active", detail)
         elif step == "follow_done":
             self._set_step("follow", "done", detail)
+            self.current_step = "draw"
             self._set_step("draw", "active", "正在随机抽取...")
         elif step == "follow_error":
             self._set_step("follow", "error", detail)
+            self.current_step = "draw"
             self._set_step("draw", "active", "正在随机抽取...")
         elif step == "draw_start":
+            self.current_step = "draw"
             self._set_step("draw", "active", detail)
-            self.draw_frame.pack(fill="x", pady=(8, 0), before=self.steps_frame,
-                                 side="bottom")
-            # 重新 pack
-            self.steps_frame.pack_forget()
-            self.draw_frame.pack_forget()
-            self.steps_frame.pack(fill="x", pady=(0, 10))
-            self.draw_frame.pack(fill="x")
+            self._show_draw_frame()
             self.rolling_label.config(text="---", fg=ACCENT, highlightbackground=ACCENT2)
-            self.draw_label.config(text=f"🎰 第 1 / {data.get('winner_count', '?')} 位中奖者")
+            self.draw_label.config(text=f"第 1 / {data.get('winner_count', '?')} 位中奖者")
         elif step == "draw_done":
             self._set_step("draw", "done", "抽奖完成！")
 
@@ -680,15 +720,13 @@ class App:
         all_names = data["all_names"]
         target_name = data["target_name"]
 
-        self.draw_label.config(text=f"🎰 第 {round_num} / {total} 位中奖者")
+        self.draw_label.config(text=f"第 {round_num} / {total} 位中奖者")
         self.rolling_label.config(fg=ACCENT, highlightbackground=ACCENT2)
-        self.rolling_label.config(text=all_names[random.randint(0, len(all_names) - 1)])
 
         if self.roll_after_id:
             self.root.after_cancel(self.roll_after_id)
 
         self.roll_iterations = 0
-        self._roll_data = data
 
         def tick():
             self.roll_iterations += 1
@@ -704,13 +742,13 @@ class App:
     def _on_reveal(self, data: dict):
         winner = data["winner"]
         round_num = data["round"]
-        medal = "🥇" if round_num == 1 else ("🥈" if round_num == 2 else ("🥉" if round_num == 3 else f"#{round_num}"))
+        rank_label = f"#{round_num}"
 
         card = tk.Frame(self.revealed_frame, bg="#2a2410", relief="solid", bd=1,
                         highlightbackground=GOLD, highlightthickness=1)
         card.pack(fill="x", pady=3, padx=4)
 
-        tk.Label(card, text=f"{medal} {winner['uname']}", font=("", 14, "bold"),
+        tk.Label(card, text=f"{rank_label}  {winner['uname']}", font=("", 14, "bold"),
                  fg=GOLD, bg="#2a2410", anchor="w").pack(anchor="w", padx=10, pady=(6, 0))
         tk.Label(card, text=f"UID: {winner['mid']}", font=("", 10),
                  fg=TEXT2, bg="#2a2410", anchor="w").pack(anchor="w", padx=10)
@@ -723,7 +761,7 @@ class App:
         for sid, w in self.step_widgets.items():
             w.set_state("done")
 
-        self.draw_frame.pack_forget()
+        self._hide_draw_frame()
 
         # 更新统计
         self.stat_comments.val_label.config(text=str(data["total_comments"]))
@@ -737,7 +775,7 @@ class App:
             child.destroy()
 
         for i, w in enumerate(data["winners"]):
-            medal = "🥇" if i == 0 else ("🥈" if i == 1 else ("🥉" if i == 2 else f"#{i+1}"))
+            rank_label = f"#{i+1}"
             border_color = GOLD if i == 0 else ("#c0c0c0" if i == 1 else ("#cd7f32" if i == 2 else BORDER))
             card = tk.Frame(self.winners_frame, bg=SURFACE2, relief="solid", bd=1,
                             highlightbackground=border_color, highlightthickness=1)
@@ -745,8 +783,8 @@ class App:
 
             row = tk.Frame(card, bg=SURFACE2)
             row.pack(fill="x", padx=12, pady=10)
-            tk.Label(row, text=medal, font=("", 16, "bold"), fg=TEXT, bg=SURFACE2,
-                     width=3).pack(side="left", padx=(0, 8))
+            tk.Label(row, text=rank_label, font=("", 14, "bold"), fg=TEXT, bg=SURFACE2,
+                     width=4).pack(side="left", padx=(0, 8))
 
             info = tk.Frame(row, bg=SURFACE2)
             info.pack(side="left", fill="x", expand=True)
@@ -759,19 +797,21 @@ class App:
                 tk.Label(info, text=comment, font=("", 11), fg=TEXT2, bg=SURFACE2,
                          anchor="w", wraplength=460, justify="left").pack(anchor="w")
 
-        self.result_card.pack(fill="x", pady=(0, 12))
+        self._show_result()
         self.btn_start.config(state="normal")
 
-    def _on_error(self, msg: str):
-        self._set_step("resolve", "error", msg)
-        self.error_label.config(text="❌ " + msg)
-        self.error_label.pack(fill="x", pady=(0, 12))
-        self.btn_start.config(state="normal")
-        self.draw_frame.pack_forget()
+    def _on_error(self, data: dict):
+        msg = data.get("message", "未知错误")
+        step = data.get("step", self.current_step)
 
-    def _show_error(self, msg: str):
-        self.error_label.config(text="❌ " + msg)
-        self.error_label.pack(fill="x", pady=(0, 12))
+        # 标记当前步骤为错误
+        if step in self.step_widgets:
+            self._set_step(step, "error", msg)
+
+        self.error_label.config(text=f"[!] {msg}")
+        self._show_error()
+        self.btn_start.config(state="normal")
+        self._hide_draw_frame()
 
     def run(self):
         self.root.mainloop()
