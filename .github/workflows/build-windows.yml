@@ -21,27 +21,26 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install -r requirements.txt
-          pip install pyinstaller qrcode
+          pip install requests flask qrcode Pillow pyinstaller
 
-      - name: Build GUI EXE
+      - name: Build Tkinter GUI EXE (轻量版 ~15MB)
         run: |
-          pyinstaller --onefile --noconsole --name "B站抽奖工具-GUI" --hidden-import PySide6 --hidden-import qrcode --hidden-import requests --collect-all PySide6 --collect-all qrcode gui_app.py
+          pyinstaller --onefile --noconsole --name "B站抽奖工具" --hidden-import qrcode --hidden-import requests --hidden-import PIL --hidden-import PIL.Image --hidden-import PIL.ImageTk --collect-all qrcode --exclude-module PySide6 --exclude-module flask --exclude-module unittest --exclude-module pydoc --exclude-module tkinter.test gui_tk.py
 
       - name: Build Web EXE
         run: |
-          pyinstaller --onefile --name "B站抽奖工具-Web" --add-data "templates;templates" --hidden-import qrcode --hidden-import flask --hidden-import requests --collect-all qrcode web_app.py
+          pyinstaller --onefile --name "B站抽奖工具-Web" --add-data "templates;templates" --hidden-import qrcode --hidden-import flask --hidden-import requests --collect-all qrcode --exclude-module PySide6 --exclude-module PIL web_app.py
 
-      - name: Upload GUI artifact
+      - name: Upload Tkinter GUI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: B站抽奖工具-GUI-windows
-          path: dist/B站抽奖工具-GUI.exe
+          name: B站抽奖工具-桌面版
+          path: dist/B站抽奖工具.exe
 
       - name: Upload Web artifact
         uses: actions/upload-artifact@v4
         with:
-          name: B站抽奖工具-Web-windows
+          name: B站抽奖工具-Web版
           path: dist/B站抽奖工具-Web.exe
 
       - name: Release
@@ -49,7 +48,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/B站抽奖工具-GUI.exe
+            dist/B站抽奖工具.exe
             dist/B站抽奖工具-Web.exe
           name: ${{ github.ref_name }}
           draft: false
